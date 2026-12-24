@@ -1,0 +1,429 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+  pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Guard — only run the build jobs once MPLUG_CI_TOKEN has been configured.
+  # A fresh repo created from this template has no secret, so every build job is
+  # skipped (the run goes green) instead of failing on the private mplug clone.
+  # Add the secret in Settings -> Secrets and variables -> Actions to enable CI.
+  #
+  # Fork PRs never receive repository secrets, so the token would always look
+  # "unset" for them. Rather than silently skip (a false green with no build or
+  # validation), fork PRs fail explicitly — a fork can't clone the private mplug
+  # repo, so CI genuinely cannot validate it.
+  # ---------------------------------------------------------------------------
+  guard:
+    name: Guard
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        env:
+          TOKEN: ${{ secrets.MPLUG_CI_TOKEN }}
+          IS_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          elif [ "$IS_FORK" = "true" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::error::Fork pull requests do not receive MPLUG_CI_TOKEN, so the private mplug clone cannot run and CI cannot validate this PR."
+            exit 1
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::MPLUG_CI_TOKEN not set — skipping build jobs. Add the secret to enable CI."
+          fi
+
+  # ---------------------------------------------------------------------------
+  # macOS — VST3 / AUv2 / CLAP / App / CLI
+  # ---------------------------------------------------------------------------
+  macos:
+    name: macOS
+    needs: guard
+    if: needs.guard.outputs.enabled == 'true'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+
+      # MPlug (and its mcp-ext-apps submodule) is fetched over git. Rewrite both
+      # the https and git@ forms to use the PAT so private deps and ssh-style
+      # submodules clone without SSH keys.
+      - name: Configure git auth for private dependencies
+        run: |
+          git config --global url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "https://github.com/"
+          git config --global --add url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "git@github.com:"
+
+      - name: Install dependencies
+        run: brew install ninja ccache
+
+      - uses: hendrikmuhs/ccache-action@v1.2.23
+        with:
+          key: macos
+          max-size: 2G
+
+      - name: Configure
+        run: >-
+          cmake --preset release
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache
+          -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build
+        run: cmake --build --preset release
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: Turnstone-macos
+          if-no-files-found: ignore
+          path: |
+            build/release/**/*.vst3
+            build/release/**/*.clap
+            build/release/**/*.component
+            build/release/**/*.app
+
+      - name: Install validators
+        run: |
+          set -e
+          curl -sL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip
+          unzip -q pluginval.zip
+          curl -sL -o clap-validator.tar.gz https://github.com/free-audio/clap-validator/releases/download/0.3.2/clap-validator-0.3.2-macos-universal.tar.gz
+          tar xzf clap-validator.tar.gz
+
+      - name: Validate VST3 (pluginval)
+        run: ./pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --skip-gui-tests --validate build/release/out/Turnstone.vst3
+
+      - name: Validate AudioUnit (auval + pluginval)
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R build/release/out/Turnstone.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          auval -v aumu Turn MPlg
+          ./pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --skip-gui-tests --validate build/release/out/Turnstone.component
+
+      - name: Validate CLAP (clap-validator)
+        run: ./binaries/clap-validator validate build/release/out/Turnstone.clap
+
+      - name: CLI smoke test
+        run: |
+          ./build/release/out/TurnstoneCli --info
+          ./build/release/out/TurnstoneCli --benchmark --iterations 1000 --warmup 100
+
+  # ---------------------------------------------------------------------------
+  # Linux — VST3 / CLAP / App / CLI
+  # ---------------------------------------------------------------------------
+  linux:
+    name: Linux
+    needs: guard
+    if: needs.guard.outputs.enabled == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure git auth for private dependencies
+        run: |
+          git config --global url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "https://github.com/"
+          git config --global --add url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "git@github.com:"
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache \
+            libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      - uses: hendrikmuhs/ccache-action@v1.2.23
+        with:
+          key: linux
+          max-size: 2G
+
+      - name: Configure
+        run: >-
+          cmake --preset release
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build
+        run: cmake --build --preset release
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: Turnstone-linux
+          if-no-files-found: ignore
+          path: |
+            build/release/**/*.vst3
+            build/release/**/*.clap
+            build/release/out/Turnstone
+
+      # pluginval's VST3 host reports "0 types found" on Linux (a pluginval
+      # limitation - the same VST3 passes pluginval on macOS/Windows), so VST3
+      # is validated there. Here we validate CLAP.
+      - name: Install validators
+        run: |
+          set -e
+          curl -sL -o clap-validator.tar.gz https://github.com/free-audio/clap-validator/releases/download/0.3.2/clap-validator-0.3.2-ubuntu-18.04.tar.gz
+          tar xzf clap-validator.tar.gz
+          chmod +x clap-validator
+
+      - name: Validate CLAP (clap-validator)
+        run: ./clap-validator validate build/release/out/Turnstone.clap
+
+      - name: CLI smoke test
+        run: |
+          ./build/release/out/TurnstoneCli --info
+          ./build/release/out/TurnstoneCli --benchmark --iterations 1000 --warmup 100
+
+  # ---------------------------------------------------------------------------
+  # Windows — VST3 / CLAP / App
+  # ---------------------------------------------------------------------------
+  windows:
+    name: Windows
+    needs: guard
+    if: needs.guard.outputs.enabled == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure git auth for private dependencies
+        shell: bash
+        run: |
+          git config --global url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "https://github.com/"
+          git config --global --add url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "git@github.com:"
+
+      # MSVC env so the Ninja generator finds cl.exe. Ninja + sccache gives
+      # cross-run compiler caching, which the VS/MSBuild generator can't use.
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - uses: hendrikmuhs/ccache-action@v1.2.23
+        with:
+          key: windows
+          variant: sccache
+          max-size: 2G
+
+      - name: Configure
+        run: >-
+          cmake -B build/windows -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_COMPILER_LAUNCHER=sccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+
+      # Build the shippable formats. (The Python module fails to link under
+      # Ninja/MSVC - 'cannot open turnstone.exp'; it's validated on macOS.)
+      - name: Build
+        run: cmake --build build/windows --target TurnstoneVST3 TurnstoneClap TurnstoneApp
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: Turnstone-windows
+          if-no-files-found: ignore
+          path: |
+            build/windows/**/*.vst3
+            build/windows/**/*.clap
+            build/windows/**/Turnstone.exe
+
+      - name: Install validators
+        shell: bash
+        run: |
+          set -e
+          curl -sL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip
+          unzip -q pluginval.zip
+          curl -sL -o clap-validator.zip https://github.com/free-audio/clap-validator/releases/download/0.3.2/clap-validator-0.3.2-windows.zip
+          unzip -q clap-validator.zip
+
+      - name: Validate VST3 (pluginval)
+        shell: bash
+        run: ./pluginval.exe --strictness-level 5 --skip-gui-tests --validate build/windows/out/Turnstone.vst3
+
+      - name: Validate CLAP (clap-validator)
+        shell: bash
+        run: ./clap-validator.exe validate build/windows/out/Turnstone.clap
+
+  # ---------------------------------------------------------------------------
+  # Windows ARM64 / ARM64EC — VST3 / CLAP
+  # Cross-compiled from the x64 runner with the default Visual Studio generator
+  # (-A <arch>). ARM64EC lets the plugin load into x64 hosts on ARM Windows.
+  # ---------------------------------------------------------------------------
+  windows-arm:
+    name: Windows ${{ matrix.arch }}
+    needs: guard
+    if: needs.guard.outputs.enabled == 'true'
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [ARM64, ARM64EC]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure git auth for private dependencies
+        shell: bash
+        run: |
+          git config --global url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "https://github.com/"
+          git config --global --add url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "git@github.com:"
+
+      - name: Configure
+        run: cmake -B build/win-${{ matrix.arch }} -A ${{ matrix.arch }}
+
+      - name: Build
+        run: cmake --build build/win-${{ matrix.arch }} --config Release --target TurnstoneVST3 TurnstoneClap
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: Turnstone-windows-${{ matrix.arch }}
+          if-no-files-found: ignore
+          path: |
+            build/win-${{ matrix.arch }}/**/*.vst3
+            build/win-${{ matrix.arch }}/**/*.clap
+
+  # ---------------------------------------------------------------------------
+  # AUv3 app extension (macOS, Xcode generator)
+  # ---------------------------------------------------------------------------
+  auv3:
+    name: AUv3 (macOS)
+    needs: guard
+    if: needs.guard.outputs.enabled == 'true'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure git auth for private dependencies
+        run: |
+          git config --global url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "https://github.com/"
+          git config --global --add url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "git@github.com:"
+
+      - name: Configure
+        run: cmake --preset xcode
+
+      - name: Build
+        run: >-
+          xcodebuild -project build/xcode/Turnstone.xcodeproj
+          -scheme ALL_BUILD
+          -destination 'generic/platform=macOS'
+          CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
+          build
+
+  # ---------------------------------------------------------------------------
+  # iOS AUv3 app extension (Xcode generator). Only AUv3 applies on iOS, so the
+  # template builds just that target there (no desktop formats / code signing).
+  # ---------------------------------------------------------------------------
+  ios:
+    name: iOS (AUv3)
+    needs: guard
+    if: needs.guard.outputs.enabled == 'true'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure git auth for private dependencies
+        run: |
+          git config --global url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "https://github.com/"
+          git config --global --add url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "git@github.com:"
+
+      - name: Configure
+        run: cmake --preset ios
+
+      - name: Build AUv3 extension
+        run: >-
+          xcodebuild -project build/ios/Turnstone.xcodeproj
+          -target TurnstoneAUv3Extension
+          -configuration Release
+          -destination 'generic/platform=iOS'
+          CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO
+          build
+
+  # ---------------------------------------------------------------------------
+  # visionOS AUv3 app extension (Xcode generator).
+  # ---------------------------------------------------------------------------
+  visionos:
+    name: visionOS (AUv3)
+    needs: guard
+    if: needs.guard.outputs.enabled == 'true'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure git auth for private dependencies
+        run: |
+          git config --global url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "https://github.com/"
+          git config --global --add url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "git@github.com:"
+
+      - name: Configure
+        run: cmake --preset visionos
+
+      - name: Build AUv3 extension
+        run: >-
+          xcodebuild -project build/visionos/Turnstone.xcodeproj
+          -target TurnstoneAUv3Extension
+          -configuration Release
+          -destination 'generic/platform=visionOS'
+          CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO
+          build
+
+  # ---------------------------------------------------------------------------
+  # WebAssembly (WCLAP) — the plugin compiled to run in the browser
+  # ---------------------------------------------------------------------------
+  wasm:
+    name: WebAssembly
+    needs: guard
+    if: needs.guard.outputs.enabled == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure git auth for private dependencies
+        run: |
+          git config --global url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "https://github.com/"
+          git config --global --add url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "git@github.com:"
+
+      - name: Setup Emscripten
+        uses: mymindstorm/setup-emsdk@v16
+        with:
+          version: 3.1.51
+          actions-cache-folder: emsdk-cache
+
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache
+
+      - uses: hendrikmuhs/ccache-action@v1.2.23
+        with:
+          key: wasm
+          max-size: 2G
+
+      - name: Configure
+        run: >-
+          emcmake cmake -B build/wasm -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DMPLUG_BUILD_WCLAP=ON
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build
+        run: cmake --build build/wasm
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: Turnstone-wasm
+          if-no-files-found: ignore
+          path: |
+            build/wasm/**/*.wclap
+            build/wasm/**/*.wasm
