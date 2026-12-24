@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(Turnstone
-  VERSION 1.0.0
+  VERSION 0.0.1
   DESCRIPTION "A synthesizer you can pick up and turn"
   LANGUAGES CXX C
 )
@@ -153,7 +153,7 @@ if(TURNSTONE_APPLE_EMBEDDED)
     SUBTYPE "Turn"
     MANUFACTURER "MPlg"
     TYPE "aumu"
-    VERSION "1.0.0"
+    VERSION "${PROJECT_VERSION}"
     DESCRIPTION "A four-voice synthesizer with a 16-step sequencer"
     SOURCES src/turnstone.cpp
   )
@@ -183,6 +183,7 @@ elseif(NOT EMSCRIPTEN)
     PLUGIN_CLASS Turnstone
     PLUGIN_HEADER src/turnstone.h
     PLUGIN_ID "com.olilarkin.turnstone"
+    VERSION "${PROJECT_VERSION}"
     AU_SUBTYPE "Turn"
     AU_TYPE "aumu"
     CLAP_DESCRIPTION "A four-voice synthesizer with a 16-step sequencer"
@@ -272,7 +273,7 @@ if(MPLUG_BUILD_WCLAP)
     PLUGIN_HEADER src/turnstone.h
     PLUGIN_ID "com.olilarkin.turnstone"
     VENDOR "MPlug"
-    VERSION "1.0.0"
+    VERSION "${PROJECT_VERSION}"
     DESCRIPTION "A four-voice synthesizer with a 16-step sequencer"
     FEATURES "instrument" "synthesizer" "stereo"
     SOURCES

@@ -97,7 +97,7 @@ gh secret list
 Run a release:
 
 ```sh
-git tag v1.0.0
+git tag v0.0.1
 git push --tags
 ```
 
