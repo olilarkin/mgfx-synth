@@ -5,7 +5,6 @@ name: Release
 # GitHub Release for the pushed tag.
 #
 # Required repository secrets (Settings -> Secrets and variables -> Actions):
-#   MPLUG_CI_TOKEN              PAT with read access to the private mplug repo
 #   DEVELOPER_ID_APPLICATION    "Developer ID Application: NAME (TEAMID)"
 #   BUILD_CERTIFICATE_BASE64    base64 of the Developer ID Application .p12
 #   P12_PASSWORD               password for that .p12
@@ -62,10 +61,8 @@ jobs:
             exit 1
           fi
 
-      - name: Configure git auth for private dependencies
-        run: |
-          git config --global url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "https://github.com/"
-          git config --global --add url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "git@github.com:"
+      - name: Fetch submodules over https
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
       - name: Install dependencies
         run: brew install ninja
@@ -169,11 +166,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Configure git auth for private dependencies
-        shell: bash
-        run: |
-          git config --global url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "https://github.com/"
-          git config --global --add url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "git@github.com:"
+      - name: Fetch submodules over https
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
       # Build each architecture into its own tree with the Visual Studio
       # generator (-A <arch>). The build script pins the VST3 output for every

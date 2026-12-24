@@ -10,8 +10,7 @@ from this template. Two workflows ship with the template:
   macOS plugins + app, Developer ID codesigns them with a hardened runtime,
   notarizes + staples a DMG, and attaches it to the GitHub Release.
 
-You need **one secret to make CI run at all**, and **seven more** only if you
-want signed + notarized releases.
+Builds need no secrets. Signed + notarized releases need **seven**.
 
 The `gh secret set` commands below read the value from your clipboard/stdin so
 secrets never land in your shell history. Run them from inside the repo, or add
@@ -19,34 +18,16 @@ secrets never land in your shell history. Run them from inside the repo, or add
 
 ---
 
-## 1. Enable CI — `MPLUG_CI_TOKEN` (required)
+## 1. Build
 
-MPlug is a private repository, so CI needs a token to fetch it. Until this
-secret exists, **every build job is skipped on purpose** — a fresh template repo
-does no work until you add it. Fork pull requests never receive the secret, so
-their CI fails explicitly (they can't validate against the private dependency).
-
-Create a **fine-grained Personal Access Token** (or a GitHub App installation
-token) with **read access to the MPlug repository's contents**, then:
-
-```sh
-# paste the token when prompted (no echo)
-gh secret set MPLUG_CI_TOKEN
-```
-
-The workflow rewrites git URLs to use this token when cloning dependencies.
-
-> If MPlug is public for you, the secret can be empty and CI will fetch it
-> without auth — but the secret must still exist for the build guard to pass:
-> `printf '' | gh secret set MPLUG_CI_TOKEN`.
-
-That's everything `build.yml` needs. Push a commit and the build jobs run.
+`build.yml` needs no secrets: MPlug, MGFX and their submodules are public. Push a
+commit and the build jobs run.
 
 ---
 
 ## 2. Enable signed + notarized releases (optional — 7 secrets)
 
-`release.yml` needs the seven secrets below **in addition to** `MPLUG_CI_TOKEN`.
+`release.yml` needs the seven secrets below.
 The release job has a "Check signing secrets" step that fails fast and lists any
 that are missing, so you'll know immediately if one is absent.
 

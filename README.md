@@ -176,8 +176,8 @@ There are two complementary CI paths — use either or both:
 on every push / pull request, and runs validation: **pluginval** (VST3/AU),
 **auval** (AU), **clap-validator** (CLAP), and a CLI smoke test.
 `.github/workflows/release.yml` produces a signed + notarized macOS DMG on a
-version tag. Enabling CI takes one secret (`MPLUG_CI_TOKEN`); signed releases
-take seven more. **[docs/CI_SETUP.md](docs/CI_SETUP.md) is the full step-by-step
+version tag. Builds need no secrets; signed releases take
+seven. **[docs/CI_SETUP.md](docs/CI_SETUP.md) is the full step-by-step
 recipe**, with copy-pasteable `gh secret set` commands.
 
 **Xcode Cloud** — the AUv3 app on TestFlight. Builds the AUv3 host app

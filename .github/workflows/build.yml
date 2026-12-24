@@ -18,56 +18,17 @@ concurrency:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # Guard — only run the build jobs once MPLUG_CI_TOKEN has been configured.
-  # A fresh repo created from this template has no secret, so every build job is
-  # skipped (the run goes green) instead of failing on the private mplug clone.
-  # Add the secret in Settings -> Secrets and variables -> Actions to enable CI.
-  #
-  # Fork PRs never receive repository secrets, so the token would always look
-  # "unset" for them. Rather than silently skip (a false green with no build or
-  # validation), fork PRs fail explicitly — a fork can't clone the private mplug
-  # repo, so CI genuinely cannot validate it.
-  # ---------------------------------------------------------------------------
-  guard:
-    name: Guard
-    runs-on: ubuntu-latest
-    outputs:
-      enabled: ${{ steps.check.outputs.enabled }}
-    steps:
-      - id: check
-        env:
-          TOKEN: ${{ secrets.MPLUG_CI_TOKEN }}
-          IS_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
-        run: |
-          if [ -n "$TOKEN" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          elif [ "$IS_FORK" = "true" ]; then
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::error::Fork pull requests do not receive MPLUG_CI_TOKEN, so the private mplug clone cannot run and CI cannot validate this PR."
-            exit 1
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::MPLUG_CI_TOKEN not set — skipping build jobs. Add the secret to enable CI."
-          fi
-
-  # ---------------------------------------------------------------------------
   # macOS — VST3 / AUv2 / CLAP / App / CLI
   # ---------------------------------------------------------------------------
   macos:
     name: macOS
-    needs: guard
-    if: needs.guard.outputs.enabled == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
 
-      # MPlug (and its mcp-ext-apps submodule) is fetched over git. Rewrite both
-      # the https and git@ forms to use the PAT so private deps and ssh-style
-      # submodules clone without SSH keys.
-      - name: Configure git auth for private dependencies
-        run: |
-          git config --global url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "https://github.com/"
-          git config --global --add url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "git@github.com:"
+      # Some submodules have git@ URLs. Fetch them over https: no SSH key needed.
+      - name: Fetch submodules over https
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
       - name: Install dependencies
         run: brew install ninja ccache
@@ -131,16 +92,12 @@ jobs:
   # ---------------------------------------------------------------------------
   linux:
     name: Linux
-    needs: guard
-    if: needs.guard.outputs.enabled == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
 
-      - name: Configure git auth for private dependencies
-        run: |
-          git config --global url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "https://github.com/"
-          git config --global --add url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "git@github.com:"
+      - name: Fetch submodules over https
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
       - name: Install dependencies
         run: |
@@ -195,17 +152,12 @@ jobs:
   # ---------------------------------------------------------------------------
   windows:
     name: Windows
-    needs: guard
-    if: needs.guard.outputs.enabled == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
 
-      - name: Configure git auth for private dependencies
-        shell: bash
-        run: |
-          git config --global url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "https://github.com/"
-          git config --global --add url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "git@github.com:"
+      - name: Fetch submodules over https
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
       # MSVC env so the Ninja generator finds cl.exe. Ninja + sccache gives
       # cross-run compiler caching, which the VS/MSBuild generator can't use.
@@ -263,8 +215,6 @@ jobs:
   # ---------------------------------------------------------------------------
   windows-arm:
     name: Windows ${{ matrix.arch }}
-    needs: guard
-    if: needs.guard.outputs.enabled == 'true'
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -273,11 +223,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Configure git auth for private dependencies
-        shell: bash
-        run: |
-          git config --global url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "https://github.com/"
-          git config --global --add url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "git@github.com:"
+      - name: Fetch submodules over https
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
       - name: Configure
         run: cmake -B build/win-${{ matrix.arch }} -A ${{ matrix.arch }}
@@ -299,16 +246,12 @@ jobs:
   # ---------------------------------------------------------------------------
   auv3:
     name: AUv3 (macOS)
-    needs: guard
-    if: needs.guard.outputs.enabled == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
 
-      - name: Configure git auth for private dependencies
-        run: |
-          git config --global url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "https://github.com/"
-          git config --global --add url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "git@github.com:"
+      - name: Fetch submodules over https
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
       - name: Configure
         run: cmake --preset xcode
@@ -327,16 +270,12 @@ jobs:
   # ---------------------------------------------------------------------------
   ios:
     name: iOS (AUv3)
-    needs: guard
-    if: needs.guard.outputs.enabled == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
 
-      - name: Configure git auth for private dependencies
-        run: |
-          git config --global url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "https://github.com/"
-          git config --global --add url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "git@github.com:"
+      - name: Fetch submodules over https
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
       - name: Configure
         run: cmake --preset ios
@@ -355,16 +294,12 @@ jobs:
   # ---------------------------------------------------------------------------
   visionos:
     name: visionOS (AUv3)
-    needs: guard
-    if: needs.guard.outputs.enabled == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
 
-      - name: Configure git auth for private dependencies
-        run: |
-          git config --global url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "https://github.com/"
-          git config --global --add url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "git@github.com:"
+      - name: Fetch submodules over https
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
       - name: Configure
         run: cmake --preset visionos
@@ -383,16 +318,12 @@ jobs:
   # ---------------------------------------------------------------------------
   wasm:
     name: WebAssembly
-    needs: guard
-    if: needs.guard.outputs.enabled == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
 
-      - name: Configure git auth for private dependencies
-        run: |
-          git config --global url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "https://github.com/"
-          git config --global --add url."https://x-access-token:${{ secrets.MPLUG_CI_TOKEN }}@github.com/".insteadOf "git@github.com:"
+      - name: Fetch submodules over https
+        run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
       - name: Setup Emscripten
         uses: mymindstorm/setup-emsdk@v16
