@@ -188,3 +188,7 @@ distributes it to **TestFlight** — the piece GitHub Actions can't do (it build
 iOS/visionOS unsigned). `ci_scripts/ci_post_clone.sh` regenerates the CMake Xcode
 project on Apple's runner. **[docs/XCODE_CLOUD.md](docs/XCODE_CLOUD.md) is the
 full recipe.**
+
+## License
+
+[BSD 2-Clause](LICENSE). MPlug, MGFX and the libraries they use have their own licenses.
