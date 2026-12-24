@@ -129,7 +129,8 @@ ad-hoc step is harmless there.
 
 - CMake 3.25+, a C++20 compiler, Git, Python 3.7+
 - **macOS**: 15 or later, Xcode / Command Line Tools
-- **Windows**: Visual Studio 2022
+- **Windows**: Visual Studio 2022 with *C++ Clang tools*. MGFX doesn't build with
+  Microsoft's compiler: one of its strings is too long
 - **Linux**: `ninja-build libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev`
 
 ## The code
@@ -153,7 +154,8 @@ ad-hoc step is harmless there.
 - The script is embedded in the binary. To work on its looks without the plugin
   (silently): `mgfx run src/ui/turnstone.js`.
 
-The editor is for macOS and Windows x64 (**not yet built or tested on Windows**).
+The editor is for macOS and Windows x64 (**CI builds it on Windows, but nobody has
+used it there yet**).
 Elsewhere, and in AUv3 and WCLAP, hosts show their generic parameter UI. Configure
 with `-DTURNSTONE_EDITOR=OFF` to leave it out.
 

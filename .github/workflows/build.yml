@@ -152,7 +152,7 @@ jobs:
   # ---------------------------------------------------------------------------
   windows:
     name: Windows
-    # The compiler MPlug and MGFX are tested with. VS 2026 rejects libremidi.
+    # VS 2026 rejects libremidi
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v5
@@ -170,10 +170,13 @@ jobs:
           variant: sccache
           max-size: 2G
 
+      # Clang, as in MGFX's own CI: one of its strings is too long for cl.exe
       - name: Configure
         run: >-
           cmake -B build/windows -G Ninja
           -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_COMPILER=clang-cl
+          -DCMAKE_CXX_COMPILER=clang-cl
           -DCMAKE_C_COMPILER_LAUNCHER=sccache
           -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
 
@@ -197,9 +200,9 @@ jobs:
         run: |
           set -e
           curl -sL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip
-          unzip -q pluginval.zip
+          7z x -y pluginval.zip
           curl -sL -o clap-validator.zip https://github.com/free-audio/clap-validator/releases/download/0.3.2/clap-validator-0.3.2-windows.zip
-          unzip -q clap-validator.zip
+          7z x -y clap-validator.zip
 
       - name: Validate VST3 (pluginval)
         shell: bash

@@ -49,6 +49,7 @@
       "name": "windows-x64",
       "displayName": "Windows x64",
       "inherits": "windows-base",
+      "toolset": "ClangCL",
       "architecture": {
         "value": "x64",
         "strategy": "set"
